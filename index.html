@@ -199,7 +199,7 @@ function renderForm(){
     <label class="chk"><input type="checkbox" data-zk="teiln" ${d.zk.teiln?'checked':''}>Teilnehmende Person</label></div></div>
   <p class="meta">Dok.-Nr. 05.03 · Rev. 04_2024 · erstellt R. Kleinschmidt · geprüft K. Kneifel · freigegeben M. Findeis (12.04.2024)</p>
   <div style="display:flex;justify-content:center;margin-top:12px"><button class="btn danger sm" type="button" id="del">Begehung löschen</button></div>
-  <div class="bar"><div class="in"><div class="info" id="saved">Wird automatisch gespeichert</div><button class="btn primary" type="button" id="pdf">PDF erstellen</button></div></div>`;
+  <div class="bar"><div class="in"><div class="info" id="saved">Wird automatisch gespeichert</div><button class="btn" type="button" id="share" style="margin-right:8px">Teilen</button><button class="btn primary" type="button" id="pdf">PDF erstellen</button></div></div>`;
   $('#app').innerHTML=h;
   window.scrollTo(0,0);
   // bindings
@@ -216,6 +216,7 @@ function renderForm(){
   $('#addM').onclick=()=>addM('');
   $('#del').onclick=function(){if(this.dataset.s){window.markDeleted&&markDeleted(d);store=store.filter(x=>x.id!==d.id);persist();renderList()}else{this.dataset.s=1;this.textContent='Wirklich löschen? Nochmal tippen';setTimeout(()=>{this.dataset.s='';this.textContent='Begehung löschen'},4000)}};
   $('#pdf').onclick=makePdf;
+  $('#share').onclick=()=>{try{const r=buildPdf(cur);saveFile(r.name,r.blob)}catch(e){toast(e.message)}};
   AREAS.forEach(refreshArea);renderM();initSig();
   function addM(k,silent){d.maengel.push({id:uid(),punkt:k,text:'',wer:'',bis:'',erledigt:''});touch();renderM();
     if(!silent){const l=document.querySelectorAll('#mlist .m');const el=l[l.length-1];el.scrollIntoView({block:'center',behavior:'smooth'});el.querySelector('textarea').focus()}}
@@ -319,10 +320,20 @@ function buildPdf(d){
   const name=`Baustellenbegehung_${(d.bv||'ohne-BV').replace(/[^\wäöüÄÖÜß-]+/g,'_').slice(0,40)}_${d.datum}.pdf`;
   return{name,blob:P.output('blob')};
 }
-function makePdf(){
+async function makePdf(){
   const d=cur;let r;try{r=buildPdf(d)}catch(e){toast(e.message);return}
-  d.pdfAt=Date.now();touch();saveFile(r.name,r.blob);
+  d.pdfAt=Date.now();touch();lastPdf=r;
+  if(window.uploadNow&&account){
+    toast('PDF wird nach SharePoint hochgeladen …');
+    const st=await uploadNow(d);
+    if(st==='ok')toast('PDF in SharePoint abgelegt (Begehungen/Protokolle)');
+    else if(st==='offline')toast('Kein Netz. Das PDF wird später automatisch hochgeladen.');
+    else if(st==='pending')toast('PDF noch nicht hochgeladen, wird erneut versucht.');
+    else toast('Upload fehlgeschlagen: '+lastErr);
+    return}
+  saveFile(r.name,r.blob);
 }
+let lastPdf=null;
 async function saveFile(name,blob){
   const file=new File([blob],name,{type:'application/pdf'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});toast('PDF bereitgestellt');return}}

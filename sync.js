@@ -10,8 +10,8 @@ const MS={
 };
 const DEL_KEY='findeis-begehungen-del',DRIVE_KEY='findeis-begehungen-drive';
 const META=['etag','syncedAt','pdfUp'];
-let msalApp=null,account=null,driveId=null,syncing=false,syncT=null,lastSync=0,lastErr='';
-try{driveId=localStorage.getItem(DRIVE_KEY)||null}catch(e){}
+let forceId=null,folderUrl='',msalApp=null,account=null,driveId=null,syncing=false,syncT=null,lastSync=0,lastErr='';
+try{driveId=localStorage.getItem(DRIVE_KEY)||null;folderUrl=localStorage.getItem('findeis-begehungen-url')||''}catch(e){}
 
 const delList=()=>{try{return JSON.parse(localStorage.getItem(DEL_KEY)||'[]')}catch(e){return[]}};
 const setDelList=l=>{try{localStorage.setItem(DEL_KEY,JSON.stringify(l))}catch(e){}};
@@ -97,7 +97,7 @@ async function sync(){
     const dels=delList();
     for(const id of dels){const it=remote.get(id);if(it){await G(`/drives/${driveId}/items/${it.id}`,{method:'DELETE'});remote.delete(id)}}
     setDelList([]);
-    const editing=d=>view==='form'&&cur&&cur.id===d.id;
+    const editing=d=>view==='form'&&cur&&cur.id===d.id&&forceId!==d.id;
     // Server -> Gerät
     for(const [id,it] of remote){
       const l=store.find(x=>x.id===id);
@@ -115,12 +115,19 @@ async function sync(){
       if(l.etag&&!needsJson(l)){store.splice(store.indexOf(l),1);continue}
       await ensurePdf(l);await pushJson(l)}
     for(const l of store){if(editing(l))continue;if(needsPdf(l))await pushPdf(l)}
+    if(!folderUrl){try{const f=await G(`/drives/${driveId}/root:/${enc(MS.folder)}?$select=webUrl`,{allow404:true});if(f&&f.webUrl){folderUrl=f.webUrl;localStorage.setItem('findeis-begehungen-url',folderUrl)}}catch(e){}}
     persist();lastSync=Date.now();
     if(view==='list')renderList();
   }catch(e){lastErr=niceErr(e);persist()}
   finally{syncing=false;updateSyncUI()}
 }
 async function ensurePdf(l){if(needsPdf(l))await pushPdf(l)}
+async function uploadNow(d){
+  if(!account)return 'nologin';
+  if(!navigator.onLine)return 'offline';
+  forceId=d.id;clearTimeout(syncT);
+  try{while(syncing)await new Promise(r=>setTimeout(r,300));await sync()}finally{forceId=null}
+  return lastErr?'error':(needsPdf(d)||needsJson(d))?'pending':'ok'}
 function scheduleSync(ms=1500){clearTimeout(syncT);if(!account)return;syncT=setTimeout(sync,ms)}
 
 /* ---------- Anzeige ---------- */
@@ -134,7 +141,7 @@ function updateSyncUI(){
     b.textContent=syncing?'Synchronisiere …':lastErr?'Sync-Fehler':!navigator.onLine?(n?`Offline · ${n} offen`:'Offline'):n?`${n} nicht synchronisiert`:'Synchronisiert ✓';
     b.title=lastErr||(lastSync?'Zuletzt '+new Date(lastSync).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'')}
   const h=document.getElementById('listHint');
-  if(h&&account){h.innerHTML=(lastErr?`<b style="color:var(--bad)">${esc(lastErr)}</b><br>`:'')+`Angemeldet als ${esc(account.name||account.username)}. <a href="#" id="lnkOut" style="color:var(--muted)">Abmelden</a>`;
+  if(h&&account){h.innerHTML=(lastErr?`<b style="color:var(--bad)">${esc(lastErr)}</b><br>`:'')+`Angemeldet als ${esc(account.name||account.username)}.${folderUrl?` <a href="${esc(folderUrl)}" target="_blank" rel="noopener" style="color:var(--muted)">Ordner in SharePoint öffnen</a>.`:''} <a href="#" id="lnkOut" style="color:var(--muted)">Abmelden</a>`;
     const o=document.getElementById('lnkOut');if(o)o.onclick=e=>{e.preventDefault();logout()}}
 }
 window.addEventListener('online',()=>{updateSyncUI();scheduleSync(800)});
