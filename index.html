@@ -317,7 +317,8 @@ function buildPdf(d){
   const mx=Math.max(...cy);if(mx>LIM+3)toast('Hinweis: Seite 2 sehr voll, bitte PDF prüfen');
   txt('Abschnitt 1: ja = vorhanden. Abschnitte 2 bis 11: ja = in Ordnung, nein = Mangel (siehe Mängelliste). Nicht relevante Punkte bleiben leer.',L,279.5,{s:6.5,c:[90,98,96]});
   footer();
-  const name=`Baustellenbegehung_${(d.bv||'ohne-BV').replace(/[^\wäöüÄÖÜß-]+/g,'_').slice(0,40)}_${d.datum}.pdf`;
+  const clean=t=>String(t||'').replace(/[\\/:*?"<>|#%]+/g,'-').replace(/\s+/g,' ').trim().slice(0,60);
+  const name=[d.datum||'ohne-Datum','Baustellenbegehung',clean(d.auftragsnr),clean(d.bv)||'ohne-Bauvorhaben'].filter(Boolean).join('_')+'.pdf';
   return{name,blob:P.output('blob')};
 }
 async function makePdf(){
@@ -326,7 +327,7 @@ async function makePdf(){
   if(window.uploadNow&&account){
     toast('PDF wird nach SharePoint hochgeladen …');
     const st=await uploadNow(d);
-    if(st==='ok')toast('PDF in SharePoint abgelegt (Begehungen/Protokolle)');
+    if(st==='ok')toast('PDF in SharePoint abgelegt (Begehungen/Jahr)');
     else if(st==='offline')toast('Kein Netz. Das PDF wird später automatisch hochgeladen.');
     else if(st==='pending')toast('PDF noch nicht hochgeladen, wird erneut versucht.');
     else toast('Upload fehlgeschlagen: '+lastErr);
