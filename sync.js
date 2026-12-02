@@ -79,7 +79,7 @@ async function pushPdf(d){
   const at=d.updated;const r=buildPdf(d);
   if(r.blob.size>3.8*1024*1024)throw new Error('PDF zu groß für den Upload ('+Math.round(r.blob.size/1048576)+' MB)');
   const year=(d.datum||'').slice(0,4)||'ohne-Datum';
-  await putFile(`${MS.folder}/Protokolle/${year}/${r.name}`,r.blob,'application/pdf');
+  await putFile(`${MS.folder}/${year}/${r.name}`,r.blob,'application/pdf');
   d.pdfUp=at}
 async function pullJson(it){
   const res=await G(`/drives/${driveId}/items/${it.id}/content`,{raw:true});
