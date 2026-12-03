@@ -14,7 +14,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
-html{color-scheme:light dark}body{margin:0}[hidden]{display:none!important}
+html{color-scheme:light dark}body{margin:0}[hidden]{display:none!important}body.locked #app,body.locked #btnList,body.locked #btnSync,body:not(.locked) #gate{display:none!important}
 
 /* Layout: einspaltiges Tablet-Formular, Kopfband mit Logo, Prüfbereiche als Karten, Schnellwahl ja/nein */
 :root{
@@ -98,7 +98,7 @@ textarea{min-height:84px;resize:vertical}
 .meta{color:var(--muted);font-size:13px;margin-top:16px;text-align:center}
 </style>
 </head>
-<body>
+<body class="locked">
 <header class="top"><div class="in">
   <img id="logo" alt="Findeis Betonbohrservice" src="logo.png">
   <div><h1>Baustellenbegehung</h1><small>Betonbohrservice GmbH · Dok.-Nr. 05.03 · Rev. 04_2024</small></div>
@@ -107,6 +107,9 @@ textarea{min-height:84px;resize:vertical}
   <button class="btn ghost sm" id="btnList" type="button">Alle Begehungen</button>
 </div></header>
 
+<div class="wrap" id="gate"><div class="card"><h2 style="margin-top:0">Anmeldung erforderlich</h2>
+  <p id="gateMsg">Bitte melde dich mit deinem Findeis-Microsoft-Konto an. Danach funktioniert die App auch ohne Netz.</p>
+  <button class="btn primary" type="button" id="gateBtn" hidden>Mit Microsoft anmelden</button></div></div>
 <div class="wrap" id="app"></div>
 
 <script src="vendor/jspdf.umd.min.js"></script>

@@ -10,7 +10,7 @@ const MS={
 };
 const DEL_KEY='findeis-begehungen-del',DRIVE_KEY='findeis-begehungen-drive';
 const META=['etag','syncedAt','pdfUp'];
-let forceId=null,folderUrl='',msalApp=null,account=null,driveId=null,syncing=false,syncT=null,lastSync=0,lastErr='';
+let needLogin=false,forceId=null,folderUrl='',msalApp=null,account=null,driveId=null,syncing=false,syncT=null,lastSync=0,lastErr='';
 try{driveId=localStorage.getItem(DRIVE_KEY)||null;folderUrl=localStorage.getItem('findeis-begehungen-url')||''}catch(e){}
 
 const delList=()=>{try{return JSON.parse(localStorage.getItem(DEL_KEY)||'[]')}catch(e){return[]}};
@@ -30,9 +30,10 @@ async function msInit(){
     cache:{cacheLocation:'localStorage'}});
   try{if(msalApp.initialize)await msalApp.initialize();
     const res=await msalApp.handleRedirectPromise();
-    account=(res&&res.account)||msalApp.getAllAccounts()[0]||null;
-    if(account)msalApp.setActiveAccount(account)}
+    account=(res&&res.account)||null}
   catch(e){lastErr=niceErr(e)}
+  // Gemerktes Konto gilt auch ohne Netz oder nach einem Fehler bei der Rückkehr von Microsoft
+  try{account=account||msalApp.getAllAccounts()[0]||null;if(account)msalApp.setActiveAccount(account)}catch(e){}
 }
 function niceErr(e){const m=(e&&e.message)||String(e);
   if(/AADSTS65001|consent/i.test(m))return 'Die Administratorzustimmung für die App fehlt.';
@@ -44,13 +45,23 @@ function login(){if(!msalApp){toast('Anmeldung nicht verfügbar');return}
   if(!navigator.onLine){toast('Zum Anmelden wird Internet benötigt');return}
   msalApp.loginRedirect({scopes:MS.scopes,prompt:'select_account'})}
 function logout(){if(!msalApp||!account)return;msalApp.logoutRedirect({account,postLogoutRedirectUri:location.origin+location.pathname})}
+// Fehler, bei denen nur eine neue Anmeldung hilft (z. B. nach Ablauf der 24 Stunden)
+function loginExpired(e){
+  if(window.msal&&msal.InteractionRequiredAuthError&&e instanceof msal.InteractionRequiredAuthError)return true;
+  return /interaction_required|login_required|consent_required|invalid_grant|monitor_window_timeout|no_tokens_found|refresh_token_expired|AADSTS700084|AADSTS70008|AADSTS50058/i.test(((e&&e.errorCode)||'')+' '+((e&&e.message)||''))}
+const EXPIRED='Anmeldung abgelaufen. Bitte neu anmelden.';
 async function token(){
-  const r=await msalApp.acquireTokenSilent({scopes:MS.scopes,account});return r.accessToken}
+  try{const r=await msalApp.acquireTokenSilent({scopes:MS.scopes,account});needLogin=false;return r.accessToken}
+  catch(e){if(navigator.onLine&&loginExpired(e)){needLogin=true;throw new Error(EXPIRED)}throw e}}
+function relogin(){
+  if(!navigator.onLine){toast('Zum Anmelden wird Internet benötigt');return}
+  msalApp.acquireTokenRedirect({scopes:MS.scopes,account})}
 
 /* ---------- Graph ---------- */
 async function graph(path,o={}){
   const t=await token();
   const res=await fetch(path.startsWith('http')?path:'https://graph.microsoft.com/v1.0'+path,{method:o.method||'GET',headers:{Authorization:'Bearer '+t,...(o.headers||{})},body:o.body});
+  if(res.status===401){needLogin=true;throw new Error(EXPIRED)}
   if(res.status===404&&o.allow404)return null;
   if(!res.ok)throw new Error('Graph '+res.status+' '+(await res.text()).slice(0,160));
   if(o.raw)return res;
@@ -133,10 +144,12 @@ function scheduleSync(ms=1500){clearTimeout(syncT);if(!account)return;syncT=setT
 /* ---------- Anzeige ---------- */
 function updateSyncUI(){
   const b=document.getElementById('btnSync');if(!b)return;
-  b.hidden=false;
+  updateGate();
+  b.hidden=false;b.classList.toggle('primary',!!(account&&needLogin&&navigator.onLine));
   const n=pendingCount();
   if(!msalApp){b.hidden=true}
   else if(!account){b.textContent='Mit Microsoft anmelden';b.onclick=login}
+  else if(needLogin&&navigator.onLine){b.textContent='Neu anmelden';b.title=EXPIRED;b.onclick=relogin}
   else{b.onclick=()=>{if(!navigator.onLine)toast('Kein Netz. Die Begehungen bleiben auf dem Gerät.');else sync()};
     b.textContent=syncing?'Synchronisiere …':lastErr?'Sync-Fehler':!navigator.onLine?(n?`Offline · ${n} offen`:'Offline'):n?`${n} nicht synchronisiert`:'Synchronisiert ✓';
     b.title=lastErr||(lastSync?'Zuletzt '+new Date(lastSync).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'')}
@@ -144,7 +157,17 @@ function updateSyncUI(){
   if(h&&account){h.innerHTML=(lastErr?`<b style="color:var(--bad)">${esc(lastErr)}</b><br>`:'')+`Angemeldet als ${esc(account.name||account.username)}.${folderUrl?` <a href="${esc(folderUrl)}" target="_blank" rel="noopener" style="color:var(--muted)">Ordner in SharePoint öffnen</a>.`:''} <a href="#" id="lnkOut" style="color:var(--muted)">Abmelden</a>`;
     const o=document.getElementById('lnkOut');if(o)o.onclick=e=>{e.preventDefault();logout()}}
 }
+/* Ohne einmalige Anmeldung bleibt die App gesperrt. Ein gemerktes Konto genügt auch ohne Netz. */
+function updateGate(){
+  document.body.classList.toggle('locked',!account);
+  if(account)return;
+  const g=document.getElementById('gateBtn'),m=document.getElementById('gateMsg');
+  g.hidden=!msalApp;g.onclick=login;
+  m.textContent=!msalApp?'Die Anmeldung konnte nicht geladen werden. Bitte die App über die Internetadresse öffnen und neu starten.'
+    :!navigator.onLine?'Für die erste Anmeldung wird Internet benötigt.'
+    :(lastErr?lastErr+' ':'')+'Bitte melde dich mit deinem Findeis-Microsoft-Konto an. Danach funktioniert die App auch ohne Netz.'}
 window.addEventListener('online',()=>{updateSyncUI();scheduleSync(800)});
 window.addEventListener('offline',updateSyncUI);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scheduleSync(800)});
-(async()=>{await msInit();updateSyncUI();if(lastErr)toast(lastErr);scheduleSync(500)})();
+(async()=>{if(window.self!==window.top&&/[#&](code|error)=/.test(location.hash))return; // verstecktes Anmeldefenster von Microsoft
+  try{await msInit()}catch(e){msalApp=null}updateSyncUI();if(lastErr)toast(lastErr);scheduleSync(500)})();
